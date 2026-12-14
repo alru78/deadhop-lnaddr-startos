@@ -21,6 +21,19 @@ A Lightning address (`you@yourdomain.com`) for your node with no open port, pack
 > with small amounts: start small, with sums you can afford to lose. Known problems are in the
 > [open issues](https://github.com/deadhop/deadhop-lnaddr-startos/issues); please report anything else you find.
 
+## Read this first: on StartOS, this package can spend
+
+StartOS's LND exports no invoice-only macaroon for other apps. The narrowest one it offers,
+`payments.macaroon`, can create and look up invoices, and it can also send Lightning payments
+from your node. This package uses it because there is no narrower one. lnaddr itself only ever
+creates and looks up invoices, but anyone who took over this package's container could spend
+from your node.
+
+On umbrelOS, and anywhere you run `lnaddr-node` yourself, the node uses LND's invoice-only
+`invoice.macaroon`, which cannot spend. If that difference matters to you, run `lnaddr-node` on
+another host with an invoice-only macaroon
+([backends](https://deadhop.run/docs/lnaddr/backends.html)) instead of installing this package.
+
 This package runs [lnaddr-node](https://github.com/deadhop/lnaddr) and its status page on
 StartOS 0.4, next to LND on the same server. A Lightning address is a web address, so it also
 needs `lnaddr-gateway` on a public host with your domain
