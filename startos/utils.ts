@@ -26,8 +26,9 @@ export const settings: Setting[] = profile.settings
 
 /**
  * LND's REST interface on the bridge (`<ip>:8080`), or null while LND has
- * none: the host id and port lnd-startos publishes. It answers with LND's
- * own certificate, which the node pins.
+ * none: the host id and port lnd-startos publishes. StartOS answers there
+ * with a certificate it issues for the bridge address, signed by the
+ * server's local authority, which the node checks against LND's tls.cert.
  */
 export const lndRest = (effects: T.Effects) =>
   sdk.host

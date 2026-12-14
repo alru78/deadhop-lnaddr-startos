@@ -123,7 +123,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
     env.LNADDR_NODE_BACKEND = 'lnd'
     env.LNADDR_NODE_BACKEND_URL = `https://${rest}`
     env.LNADDR_NODE_BACKEND_SECRET_FILE = `${credentialsDir}/payments.macaroon`
-    env.LNADDR_NODE_BACKEND_TLS_CERT_FILE = `${credentialsDir}/tls.cert`
+    // The bridge presents StartOS's certificate for its address, not LND's
+    // own; LND's tls.cert holds the authority that signs both.
+    env.LNADDR_NODE_BACKEND_TLS_CA_FILE = `${credentialsDir}/tls.cert`
   }
   const tor = await torSocks(effects)
   if (tor) env.LNADDR_NODE_TOR_PROXY = `socks5://${tor}`
