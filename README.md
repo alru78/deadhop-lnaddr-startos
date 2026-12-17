@@ -34,11 +34,11 @@ On umbrelOS, and anywhere you run `lnaddr-node` yourself, the node uses LND's in
 another host with an invoice-only macaroon
 ([backends](https://deadhop.run/docs/lnaddr/backends.html)) instead of installing this package.
 
-**With Core Lightning it cannot.** Core Lightning's package exports a rune that can also pay, but
-a rune can be narrowed by whoever holds it. This package narrows it to `invoice` and
-`listinvoices` before `lnaddr-node` sees it, so the node holds a key that cannot spend. The
-original is read in a separate container where nothing runs. Someone who took over the whole
-package, and not just the node, could still read it.
+With Core Lightning, the node holds a key that cannot spend. Core Lightning's package exports a
+rune that can also pay, but whoever holds a rune can narrow it. This package narrows it to
+`invoice` and `listinvoices` before `lnaddr-node` sees it. The original is read in a separate
+container where nothing runs. Someone who took over the whole package, and not just the node,
+could still read it.
 
 This package runs [lnaddr-node](https://github.com/deadhop/lnaddr) and its status page on
 StartOS 0.4, next to LND or Core Lightning on the same server. A Lightning address is a web address, so it also
