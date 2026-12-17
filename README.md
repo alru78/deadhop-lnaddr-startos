@@ -21,7 +21,7 @@ A Lightning address (`you@yourdomain.com`) for your node with no open port, pack
 > with small amounts: start small, with sums you can afford to lose. Known problems are in the
 > [open issues](https://github.com/deadhop/deadhop-lnaddr-startos/issues); please report anything else you find.
 
-## Read this first: on StartOS, this package can spend
+## Read this first: with LND on StartOS, this package can spend
 
 StartOS's LND exports no invoice-only macaroon for other apps. The narrowest one it offers,
 `payments.macaroon`, can create and look up invoices, and it can also send Lightning payments
@@ -34,17 +34,23 @@ On umbrelOS, and anywhere you run `lnaddr-node` yourself, the node uses LND's in
 another host with an invoice-only macaroon
 ([backends](https://deadhop.run/docs/lnaddr/backends.html)) instead of installing this package.
 
+**With Core Lightning it cannot.** Core Lightning's package exports a rune that can also pay, but
+a rune can be narrowed by whoever holds it. This package narrows it to `invoice` and
+`listinvoices` before `lnaddr-node` sees it, so the node holds a key that cannot spend. The
+original is read in a separate container where nothing runs. Someone who took over the whole
+package, and not just the node, could still read it.
+
 This package runs [lnaddr-node](https://github.com/deadhop/lnaddr) and its status page on
-StartOS 0.4, next to LND on the same server. A Lightning address is a web address, so it also
+StartOS 0.4, next to LND or Core Lightning on the same server. A Lightning address is a web address, so it also
 needs `lnaddr-gateway` on a public host with your domain
 ([quick start](https://deadhop.run/docs/lnaddr/quickstart.html)). The node opens no port. The
 gateway asks it for invoices over Nostr relays, end-to-end encrypted, and checks every invoice
 before a payer's wallet sees it.
 
-**The credential.** StartOS's LND gives other packages three macaroons, and none of them is
-limited to invoices. This package uses the narrowest one that can make invoices, the `payments`
+**The credential.** With Core Lightning: the narrowed rune above, over CLNrest. StartOS's LND gives other packages three macaroons, and none of them is
+limited to invoices. With LND, this package uses the narrowest one that can make invoices, the `payments`
 tier, which can also send payments. lnaddr itself only creates and looks up invoices. The
-macaroon is copied into a volume of this package that is never backed up, readable only by the
+credential is copied into a volume of this package that is never backed up, readable only by the
 node.
 
 ## Install
@@ -54,7 +60,7 @@ node.
 2. In StartOS, choose **Sideload** (top bar) and pick the file.
 3. Start the service and open the **Status page** interface. It shows this node's public key.
    Give it to your gateway (`LNADDR_GATEWAY_NODE`).
-4. In **Actions & Config → Configure**, enter the gateway's public key and your addresses, and save.
+4. In **Actions & Config → Configure**, choose your Lightning node (LND or Core Lightning), enter the gateway's public key and your addresses, and save.
    The node restarts and starts serving.
 
 ## Updates
