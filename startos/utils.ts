@@ -9,8 +9,17 @@ export const nodeUid = 10001
 
 /** Where LND's `payments` tier is mounted, read-only. */
 export const lndMount = '/mnt/lnd'
-/** Where the node finds its copy of LND's credentials, inside its data directory. */
+/** Where Core Lightning's `payments` tier is mounted, read-only and never in the node's container. */
+export const clnMount = '/mnt/cln'
+/** Where the node finds its copy of the Lightning node's credentials, inside its data directory. */
 export const credentialsDir = '/data/lnd'
+
+/** The Lightning node chosen in Configure. */
+export const usesBackend = async (
+  effects: T.Effects,
+  backend: 'lnd' | 'cln',
+): Promise<boolean> =>
+  ((await storeJson.read((s) => s.backend).const(effects)) ?? 'lnd') === backend
 
 /** The settings offered in Configure: profile.json, the same file the Umbrel app is checked against. */
 export type Setting = {
@@ -36,6 +45,21 @@ export const lndRest = (effects: T.Effects) =>
       packageId: 'lnd',
       hostId: 'control',
       internalPort: 8080,
+    })
+    .const()
+
+/**
+ * Core Lightning's CLNrest on the bridge (`<ip>:3010`), or null while it is
+ * off: the host id and port cln-startos publishes. Plain HTTP, which stays on
+ * this server: CLNrest itself serves no TLS on StartOS.
+ */
+export const clnRest = (effects: T.Effects) =>
+  sdk.host
+    .getBridgeAddress(effects, {
+      packageId: 'c-lightning',
+      hostId: 'clnrest',
+      internalPort: 3010,
+      ssl: false,
     })
     .const()
 

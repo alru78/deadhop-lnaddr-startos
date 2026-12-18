@@ -1,8 +1,11 @@
 import { FileHelper } from '@start9labs/start-sdk'
-import { chown, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { chown, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { storeJson } from './fileModels/store.json'
+import { invoiceOnly, restrictRune } from './rune'
 import { sdk } from './sdk'
 import {
+  clnMount,
+  clnRest,
   credentialsDir,
   lndMount,
   lndRest,
@@ -29,6 +32,8 @@ const exists = (path: string) =>
 
 export const main = sdk.setupMain(async ({ effects }) => {
   const entered = (await storeJson.read((s) => s.settings).const(effects)) ?? {}
+  const backend =
+    (await storeJson.read((s) => s.backend).const(effects)) ?? 'lnd'
 
   // StartOS creates volumes as root, and the image runs as its own user with
   // no shell to change that: the package does it here.
@@ -36,40 +41,37 @@ export const main = sdk.setupMain(async ({ effects }) => {
   await ownDir(sdk.volumes.public.subpath(''))
   await ownDir(sdk.volumes.credentials.subpath(''))
 
-  const node = sdk.SubContainer.of(
-    effects,
-    { imageId: 'node' },
-    sdk.Mounts.of()
-      .mountVolume({
-        volumeId: 'main',
-        subpath: 'node',
-        mountpoint: '/data',
-        readonly: false,
-      })
-      .mountVolume({
-        volumeId: 'credentials',
-        subpath: null,
-        mountpoint: credentialsDir,
-        readonly: true,
-      })
-      .mountVolume({
-        volumeId: 'public',
-        subpath: null,
-        mountpoint: '/public',
-        readonly: false,
-      })
-      // LND's credentials for other packages: the `payments` tier, the
-      // narrowest one that can make invoices. It can also pay, so the node
-      // keeps it to itself; lnaddr only ever creates and looks up invoices.
-      .mountDependency({
-        dependencyId: 'lnd',
-        volumeId: 'public',
-        subpath: 'payments',
-        mountpoint: lndMount,
-        readonly: true,
-      }),
-    'node',
-  )
+  let mounts = sdk.Mounts.of()
+    .mountVolume({
+      volumeId: 'main',
+      subpath: 'node',
+      mountpoint: '/data',
+      readonly: false,
+    })
+    .mountVolume({
+      volumeId: 'credentials',
+      subpath: null,
+      mountpoint: credentialsDir,
+      readonly: true,
+    })
+    .mountVolume({
+      volumeId: 'public',
+      subpath: null,
+      mountpoint: '/public',
+      readonly: false,
+    })
+  // LND's credentials for other packages: the `payments` tier, the
+  // narrowest one that can make invoices. It can also pay, so the node
+  // keeps it to itself; lnaddr only ever creates and looks up invoices.
+  if (backend === 'lnd')
+    mounts = mounts.mountDependency({
+      dependencyId: 'lnd',
+      volumeId: 'public',
+      subpath: 'payments',
+      mountpoint: lndMount,
+      readonly: true,
+    })
+  const node = sdk.SubContainer.of(effects, { imageId: 'node' }, mounts, 'node')
   const page = sdk.SubContainer.of(
     effects,
     { imageId: 'node' },
@@ -82,44 +84,80 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'page',
   )
 
-  // LND's macaroon and certificate, copied into this package's own
-  // credentials volume (not backed up), owner-only for the node's user:
-  // LND writes them as root. Watching them restarts the node when LND
-  // rotates its macaroon or reissues its certificate.
-  const rootfs = await node.rootfs
-  const macaroonPath = `${rootfs}${lndMount}/payments.macaroon`
-  const certPath = `${rootfs}${lndMount}/tls.cert`
-  await FileHelper.string(macaroonPath).read().const(effects)
-  await FileHelper.string(certPath).read().const(effects)
-  let credentials = false
-  if ((await exists(macaroonPath)) && (await exists(certPath))) {
-    for (const [from, name] of [
-      [macaroonPath, 'payments.macaroon'],
-      [certPath, 'tls.cert'],
-    ]) {
-      const to = sdk.volumes.credentials.subpath(name)
-      await writeFile(to, await readFile(from), { mode: 0o600 })
-      await chown(to, nodeUid, nodeUid)
-    }
-    credentials = true
+  // The Lightning node's credentials, copied into this package's own
+  // credentials volume (not backed up), owner-only for the node's user: they
+  // are written as root. Watching them restarts the node when they change.
+  const save = async (name: string, content: string | Buffer) => {
+    const to = sdk.volumes.credentials.subpath(name)
+    await writeFile(to, content, { mode: 0o600 })
+    await chown(to, nodeUid, nodeUid)
   }
-  const rest = await lndRest(effects)
+  let credentials = false
+  let rest: string | null = null
+  if (backend === 'lnd') {
+    await rm(sdk.volumes.credentials.subpath('rune'), { force: true })
+    const rootfs = await node.rootfs
+    const macaroonPath = `${rootfs}${lndMount}/payments.macaroon`
+    const certPath = `${rootfs}${lndMount}/tls.cert`
+    await FileHelper.string(macaroonPath).read().const(effects)
+    await FileHelper.string(certPath).read().const(effects)
+    if ((await exists(macaroonPath)) && (await exists(certPath))) {
+      await save('payments.macaroon', await readFile(macaroonPath))
+      await save('tls.cert', await readFile(certPath))
+      credentials = true
+    }
+    rest = await lndRest(effects)
+  } else {
+    await rm(sdk.volumes.credentials.subpath('payments.macaroon'), {
+      force: true,
+    })
+    await rm(sdk.volumes.credentials.subpath('tls.cert'), { force: true })
+    // Core Lightning's rune for other packages can also pay. It is mounted
+    // in a container of its own, where nothing runs, and the node only gets
+    // a copy narrowed to making and looking up invoices.
+    const source = sdk.SubContainer.of(
+      effects,
+      { imageId: 'node' },
+      sdk.Mounts.of().mountDependency({
+        dependencyId: 'c-lightning',
+        volumeId: 'public',
+        subpath: 'payments',
+        mountpoint: clnMount,
+        readonly: true,
+      }),
+      'rune',
+    )
+    const rune = await FileHelper.string(
+      `${await source.rootfs}${clnMount}/rune`,
+    )
+      .read()
+      .const(effects)
+    if (rune?.trim()) {
+      await save('rune', restrictRune(rune, invoiceOnly))
+      credentials = true
+    }
+    rest = await clnRest(effects)
+  }
 
-  // The node: only outbound connections, to the relays and to LND over the
-  // bridge. Until it has a gateway and LND, it waits in setup mode and the
-  // Status page says what is missing.
+  // The node: only outbound connections, to the relays and to the
+  // Lightning node over the bridge. Until it has a gateway and that node, it
+  // waits in setup mode and the Status page says what is missing.
   const env: Record<string, string> = {
     LNADDR_NODE_DATA_DIR: '/data',
     LNADDR_NODE_PUBLIC_DIR: '/public',
     LNADDR_NODE_RELAYS: defaultRelays,
     ...entered,
   }
-  // What only this package knows: StartOS runs the node, LND is StartOS's on
-  // this server (mainnet: the only chain StartOS's Bitcoin runs), and where
-  // the Tor service's proxy is.
+  // What only this package knows: StartOS runs the node, the Lightning node is
+  // StartOS's on this server (mainnet: the only chain StartOS's Bitcoin runs),
+  // and where the Tor service's proxy is.
   env.LNADDR_NODE_PLATFORM = 'startos'
   env.LNADDR_NODE_NETWORK = 'bitcoin'
-  if (rest && credentials) {
+  if (rest && credentials && backend === 'cln') {
+    env.LNADDR_NODE_BACKEND = 'cln'
+    env.LNADDR_NODE_BACKEND_URL = `http://${rest}`
+    env.LNADDR_NODE_BACKEND_SECRET_FILE = `${credentialsDir}/rune`
+  } else if (rest && credentials) {
     env.LNADDR_NODE_BACKEND = 'lnd'
     env.LNADDR_NODE_BACKEND_URL = `https://${rest}`
     env.LNADDR_NODE_BACKEND_SECRET_FILE = `${credentialsDir}/payments.macaroon`
@@ -144,7 +182,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
           if (ready.exitCode === 0)
             return { result: 'success', message: 'Serving through its relays' }
           if (!rest || !credentials)
-            return { result: 'loading', message: 'Waiting for LND' }
+            return {
+              result: 'loading',
+              message:
+                backend === 'cln'
+                  ? 'Waiting for Core Lightning (CLNrest must be on)'
+                  : 'Waiting for LND',
+            }
           if (await exists(sdk.volumes.public.subpath('node.pubkey')))
             return {
               result: 'loading',
