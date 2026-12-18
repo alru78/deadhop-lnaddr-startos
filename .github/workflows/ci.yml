@@ -30,7 +30,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # rune.ts computes SHA-256 by hand: check it against fixed vectors.
-      - run: node --experimental-strip-types --test test/
+      - run: node --experimental-strip-types --test test/rune.test.ts
 
   parity:
     runs-on: ubuntu-24.04

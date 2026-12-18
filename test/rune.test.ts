@@ -1,7 +1,7 @@
 // rune.ts writes SHA-256 out by hand, so it is checked against fixed vectors:
 // a wrong constant or padding would still produce a rune, just a useless one.
 // The rune below has the restriction text "=1" (its unique id).
-// Run with: node --experimental-strip-types --test test/
+// Run with: node --experimental-strip-types --test test/rune.test.ts
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { invoiceOnly, restrictRune } from '../startos/rune.ts'
