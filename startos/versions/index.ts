@@ -13,10 +13,9 @@ const info = (version: string, notes: string) =>
     migrations: { up: async () => {}, down: IMPOSSIBLE },
   })
 
-export const current = info(
-  `${release.version}:${release.revision}`,
-  release.notes,
-)
+// Unofficial build: a prerelease revision, so deadhop's next official
+// revision still counts as an update.
+export const current = info(`${release.version}:1-alpha.1`, release.notes)
 
 export const versionGraph = VersionGraph.of({
   current,
